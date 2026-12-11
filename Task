@@ -1,0 +1,169 @@
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Scanner;
+
+
+record Cartesian3D(double x, double y, double z) {}
+
+
+interface ICoordinateSystem {
+    String getName();
+    String[] getComponents();
+    Cartesian3D toCartesian(double[] c);
+    double[] fromCartesian(Cartesian3D p);
+}
+
+class CartesianSystem implements ICoordinateSystem {
+    public String getName() { return "Декартова (3D)"; }
+    public String[] getComponents() { return new String[]{"x", "y", "z"}; }
+    public Cartesian3D toCartesian(double[] c) { return new Cartesian3D(c[0], c[1], c[2]); }
+    public double[] fromCartesian(Cartesian3D p) { return new double[]{p.x(), p.y(), p.z()}; }
+}
+
+class Cartesian2DSystem implements ICoordinateSystem {
+    public String getName() { return "Декартова (2D)"; }
+    public String[] getComponents() { return new String[]{"x", "y"}; }
+    public Cartesian3D toCartesian(double[] c) { return new Cartesian3D(c[0], c[1], 0); }
+    public double[] fromCartesian(Cartesian3D p) { return new double[]{p.x(), p.y()}; }
+}
+
+class PolarSystem implements ICoordinateSystem {
+    public String getName() { return "Полярная (2D)"; }
+    public String[] getComponents() { return new String[]{"r", "phi (град)"}; }
+
+    public Cartesian3D toCartesian(double[] c) {
+        double r = c[0], phi = Math.toRadians(c[1]);
+        return new Cartesian3D(r * Math.cos(phi), r * Math.sin(phi), 0);
+    }
+
+    public double[] fromCartesian(Cartesian3D p) {
+        return new double[]{
+                Math.hypot(p.x(), p.y()),
+                Math.toDegrees(Math.atan2(p.y(), p.x()))
+        };
+    }
+}
+
+class CylindricalSystem implements ICoordinateSystem {
+    public String getName() { return "Цилиндрическая (3D)"; }
+    public String[] getComponents() { return new String[]{"r", "phi (град)", "z"}; }
+
+    public Cartesian3D toCartesian(double[] c) {
+        double r = c[0], phi = Math.toRadians(c[1]);
+        return new Cartesian3D(r * Math.cos(phi), r * Math.sin(phi), c[2]);
+    }
+
+    public double[] fromCartesian(Cartesian3D p) {
+        return new double[]{
+                Math.hypot(p.x(), p.y()),
+                Math.toDegrees(Math.atan2(p.y(), p.x())),
+                p.z()
+        };
+    }
+}
+
+class SphericalSystem implements ICoordinateSystem {
+    public String getName() { return "Сферическая (3D)"; }
+    public String[] getComponents() { return new String[]{"r", "theta (град, от оси Z)", "phi (град)"}; }
+
+    public Cartesian3D toCartesian(double[] c) {
+        double r = c[0], th = Math.toRadians(c[1]), phi = Math.toRadians(c[2]);
+        return new Cartesian3D(
+                r * Math.sin(th) * Math.cos(phi),
+                r * Math.sin(th) * Math.sin(phi),
+                r * Math.cos(th));
+    }
+
+    public double[] fromCartesian(Cartesian3D p) {
+        double r = Math.sqrt(p.x() * p.x() + p.y() * p.y() + p.z() * p.z());
+        double theta = (r == 0) ? 0 : Math.toDegrees(Math.acos(p.z() / r));
+        double phi = Math.toDegrees(Math.atan2(p.y(), p.x()));
+        return new double[]{r, theta, phi};
+    }
+}
+
+class CoordinateConverter {
+    private final List<ICoordinateSystem> systems = new ArrayList<>();
+
+    public List<ICoordinateSystem> getSystems() { return systems; }
+
+    public void register(ICoordinateSystem system) { systems.add(system); }
+
+    public double[] convert(ICoordinateSystem from, ICoordinateSystem to, double[] values) {
+        if (values.length != from.getComponents().length)
+            throw new IllegalArgumentException("Неверное число координат.");
+        return to.fromCartesian(from.toCartesian(values));
+    }
+}
+
+public class Main {
+    private static final Scanner in = new Scanner(System.in, "UTF-8");
+
+    public static void main(String[] args) {
+        Locale.setDefault(Locale.US);
+
+        CoordinateConverter converter = new CoordinateConverter();
+        converter.register(new CartesianSystem());
+        converter.register(new Cartesian2DSystem());
+        converter.register(new PolarSystem());
+        converter.register(new CylindricalSystem());
+        converter.register(new SphericalSystem());
+
+        while (true) {
+            System.out.println("\n=== Перевод систем координат ===");
+            System.out.println("Доступные системы:");
+            List<ICoordinateSystem> list = converter.getSystems();
+            for (int i = 0; i < list.size(); i++)
+                System.out.printf("  %d. %s%n", i + 1, list.get(i).getName());
+            System.out.println("  0. Выход");
+
+            int a = readIndex("Исходная система: ", list.size(), true);
+            if (a == -1) break;
+            int b = readIndex("Целевая система:  ", list.size(), false);
+
+            ICoordinateSystem from = list.get(a);
+            ICoordinateSystem to = list.get(b);
+
+            String[] names = from.getComponents();
+            double[] values = new double[names.length];
+            for (int i = 0; i < names.length; i++)
+                values[i] = readDouble("  " + names[i] + " = ");
+
+            try {
+                double[] result = converter.convert(from, to, values);
+                System.out.println("\nРезультат (" + to.getName() + "):");
+                String[] outNames = to.getComponents();
+                for (int i = 0; i < result.length; i++)
+                    System.out.printf("  %s = %.6f%n", outNames[i], result[i] + 0.0);
+            } catch (Exception ex) {
+                System.out.println("Ошибка: " + ex.getMessage());
+            }
+        }
+    }
+
+    private static int readIndex(String prompt, int count, boolean allowZero) {
+        while (true) {
+            System.out.print(prompt);
+            String s = in.nextLine().trim();
+            try {
+                int n = Integer.parseInt(s);
+                if (allowZero && n == 0) return -1;
+                if (n >= 1 && n <= count) return n - 1;
+            } catch (NumberFormatException ignored) { }
+            System.out.println("Неверный выбор, повторите.");
+        }
+    }
+
+    private static double readDouble(String prompt) {
+        while (true) {
+            System.out.print(prompt);
+            String s = in.nextLine().trim().replace(',', '.');
+            try {
+                return Double.parseDouble(s);
+            } catch (NumberFormatException e) {
+                System.out.println("Введите число.");
+            }
+        }
+    }
+}
